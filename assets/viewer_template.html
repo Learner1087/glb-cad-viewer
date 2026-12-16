@@ -239,6 +239,7 @@
     }
 
     .mini-btn:hover { background: var(--hover); }
+    .mini-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
     #phone-model-row {
       display: none;
@@ -529,7 +530,8 @@
       <button class="mini-btn" data-cam="top">Top</button>
       <button class="mini-btn" data-cam="front">Front</button>
       <button class="mini-btn" data-cam="right">Right</button>
-      <button class="mini-btn" id="phone-grid-btn">Grid</button>
+      <button class="mini-btn active" id="phone-edges-btn">Edges</button>
+      <button class="mini-btn active" id="phone-grid-btn">Grid</button>
       <button class="mini-btn" id="phone-wire-btn">Wireframe</button>
       <button class="mini-btn" id="phone-theme-btn">Theme</button>
       <button class="mini-btn" id="phone-open-btn">Load GLB</button>
@@ -542,6 +544,7 @@
     <button class="desktop-only" data-cam="top" title="Top view (7)">Top</button>
     <button class="desktop-only" data-cam="front" title="Front view (1)">Front</button>
     <button class="desktop-only" data-cam="right" title="Right view (3)">Right</button>
+    <button class="desktop-only active" id="btn-edges" title="Toggle CAD edge lines (E)">Edges</button>
     <button class="desktop-only active" id="btn-grid">Grid</button>
     <button class="desktop-only" id="btn-wire">Wire</button>
     <button class="desktop-only" id="btn-theme">Theme</button>
@@ -564,6 +567,7 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
     const EMBEDDED_MODELS = __MODELS_JSON__;
     const INITIAL_ACTIVE_MODEL = __ACTIVE_MODEL__;
@@ -582,8 +586,14 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.0;
     container.appendChild(renderer.domElement);
+
+    // Subtle studio environment reflection so chamfers, fillets, and bores pop
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.45;
+    pmremGenerator.dispose();
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -595,30 +605,38 @@
     };
 
     // CAD three-point + hemisphere lighting
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444b5e, 1.0);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444b5e, 0.75);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
     keyLight.position.set(180, 260, 200);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xb8d0ff, 0.55);
+    const fillLight = new THREE.DirectionalLight(0xb8d0ff, 0.5);
     fillLight.position.set(-200, 80, -160);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffffff, 0.35);
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.3);
     rimLight.position.set(0, -180, -200);
     scene.add(rimLight);
 
     let gridHelper = new THREE.GridHelper(200, 20, 0x4b5563, 0x2a2f3d);
     scene.add(gridHelper);
 
+    const sharedEdgeMaterial = new THREE.LineBasicMaterial({
+      color: 0x0b0e14,
+      transparent: true,
+      opacity: 0.52,
+    });
+
     const loader = new GLTFLoader();
     const modelStore = []; // [{ name, label, buffer }]
     const hiddenByModel = new Map(); // modelName -> Set<nodeKey>
     let currentModelName = null;
     let currentModel = null;
+    let edgeLinesList = [];
     let modelBounds = null;
+    let edgesEnabled = true;
     let wireframeEnabled = false;
     let preferredMode = 'auto';
     let selectableNodes = [];
@@ -743,7 +761,7 @@
     function disposeObject3D(root) {
       root.traverse((obj) => {
         if (obj.geometry) obj.geometry.dispose();
-        if (obj.material) {
+        if (obj.material && obj.material !== sharedEdgeMaterial) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           mats.forEach((m) => m.dispose());
         }
@@ -766,14 +784,31 @@
             disposeObject3D(currentModel);
           }
           currentModel = gltf.scene;
+          edgeLinesList = [];
 
+          const meshes = [];
           currentModel.traverse((obj) => {
-            if (obj.isMesh && obj.material) {
+            if (obj.isMesh) meshes.push(obj);
+          });
+
+          meshes.forEach((obj) => {
+            if (obj.material) {
               const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
               mats.forEach((m) => {
                 m.side = THREE.DoubleSide;
                 m.wireframe = wireframeEnabled;
+                m.polygonOffset = true;
+                m.polygonOffsetFactor = 1;
+                m.polygonOffsetUnits = 1;
               });
+            }
+            if (obj.geometry) {
+              const edgesGeo = new THREE.EdgesGeometry(obj.geometry, 28);
+              const line = new THREE.LineSegments(edgesGeo, sharedEdgeMaterial);
+              line.userData.isCadEdge = true;
+              line.visible = edgesEnabled;
+              obj.add(line);
+              edgeLinesList.push(line);
             }
           });
 
@@ -840,7 +875,8 @@
 
       let unnamedIndex = 1;
       function visit(node, depth, pathPrefix) {
-        const hasGeometry = node.isMesh || (node.children && node.children.some((c) => c.isMesh || c.isGroup));
+        if (node.userData && node.userData.isCadEdge) return;
+        const hasGeometry = node.isMesh || (node.children && node.children.some((c) => !c.userData?.isCadEdge && (c.isMesh || c.isGroup)));
         const isRoot = node === root;
 
         let nextPrefix = pathPrefix;
@@ -920,7 +956,13 @@
         curr.visible = true;
         curr = curr.parent;
       }
-      targetEntry.node.traverse((child) => { child.visible = true; });
+      targetEntry.node.traverse((child) => {
+        if (child.userData && child.userData.isCadEdge) {
+          child.visible = edgesEnabled;
+        } else {
+          child.visible = true;
+        }
+      });
       selectableNodes.forEach((e) => {
         if (e.node.visible) hiddenSet.delete(e.key);
       });
@@ -963,14 +1005,23 @@
       btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
     });
 
+    function toggleEdges() {
+      edgesEnabled = !edgesEnabled;
+      edgeLinesList.forEach((line) => { line.visible = edgesEnabled; });
+      document.getElementById('btn-edges').classList.toggle('active', edgesEnabled);
+      document.getElementById('phone-edges-btn').classList.toggle('active', edgesEnabled);
+    }
+
     function toggleGrid() {
       gridHelper.visible = !gridHelper.visible;
       document.getElementById('btn-grid').classList.toggle('active', gridHelper.visible);
+      document.getElementById('phone-grid-btn').classList.toggle('active', gridHelper.visible);
     }
 
     function toggleWireframe() {
       wireframeEnabled = !wireframeEnabled;
       document.getElementById('btn-wire').classList.toggle('active', wireframeEnabled);
+      document.getElementById('phone-wire-btn').classList.toggle('active', wireframeEnabled);
       if (currentModel) {
         currentModel.traverse((obj) => {
           if (obj.isMesh && obj.material) {
@@ -984,8 +1035,12 @@
     function toggleTheme() {
       const isLight = document.body.classList.toggle('theme-light');
       scene.background = isLight ? lightBg : darkBg;
+      sharedEdgeMaterial.color.setHex(isLight ? 0x1e293b : 0x0b0e14);
+      sharedEdgeMaterial.opacity = isLight ? 0.58 : 0.52;
     }
 
+    document.getElementById('btn-edges').addEventListener('click', toggleEdges);
+    document.getElementById('phone-edges-btn').addEventListener('click', toggleEdges);
     document.getElementById('btn-grid').addEventListener('click', toggleGrid);
     document.getElementById('phone-grid-btn').addEventListener('click', toggleGrid);
     document.getElementById('btn-wire').addEventListener('click', toggleWireframe);
@@ -1037,6 +1092,7 @@
       else if (key === '1') setCameraPreset('front');
       else if (key === '3') setCameraPreset('right');
       else if (key === '7') setCameraPreset('top');
+      else if (key === 'e') toggleEdges();
     });
 
     // Resize handling

@@ -36,7 +36,7 @@ Once enabled, Gemini automatically invokes `glb-cad-viewer` whenever you ask to 
 - **Works on Desktop & Mobile Gemini:** Auto-switches between a docked collapsible sidebar (**Laptop View**) and a thumb-friendly bottom-sheet drawer (**Phone View**), with a manual `Auto / Laptop / Phone` toggle in the header.
 - **Multi-Model Switcher:** Switch between multiple bundled `.glb` files (or drag-and-drop extra `.glb` files into the viewer) while keeping each model's hidden-object state independent.
 - **Per-Object Tree:** Search parts, hide/show individual nodes, `Solo` (isolate) a part, or `Show All / Hide All`.
-- **CAD Navigation:** Touch orbit, pinch-to-zoom, two-finger pan, Fit (`F`), Iso (`0`), Front (`1`), Right (`3`), Top (`7`), reference grid, wireframe, and dark/light theme.
+- **CAD Navigation & Visual Clarity:** CAD crease edge lines (`Edges` / `E`, on by default) + studio environment reflections (`RoomEnvironment`), touch orbit, pinch-to-zoom, two-finger pan, Fit (`F`), Iso (`0`), Front (`1`), Right (`3`), Top (`7`), reference grid, wireframe, and dark/light theme.
 
 ## Tips & Limits in Gemini
 - **Keep total raw `.glb` size under ~10 MB** per Canvas bundle (Base64 embedding adds ~33% overhead). For heavier assemblies, coarsen mesh tessellation before exporting.
