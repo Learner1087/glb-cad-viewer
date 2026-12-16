@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>__MODEL_TITLE__ - 3D CAD Viewer</title>
+  <style>
+    :root {
+      --bg: #14161c;
+      --surface: rgba(24, 27, 36, 0.88);
+      --surface-solid: #1a1d27;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #eef1f7;
+      --muted: #9aa3b5;
+      --accent: #4f8cff;
+      --accent-soft: rgba(79, 140, 255, 0.18);
+      --hover: rgba(255, 255, 255, 0.08);
+      --radius: 12px;
+    }
+
+    body.theme-light {
+      --bg: #eef1f5;
+      --surface: rgba(255, 255, 255, 0.9);
+      --surface-solid: #ffffff;
+      --border: rgba(15, 23, 42, 0.12);
+      --text: #111827;
+      --muted: #5b6475;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.12);
+      --hover: rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Top-left Header Bar */
+    #top-bar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      max-width: calc(100vw - 24px);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      background: var(--surface);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+      font-size: 13px;
+    }
+
+    #model-title {
+      font-weight: 600;
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    #desktop-model-picker {
+      display: none;
+      padding: 3px 8px;
+    }
+
+    #desktop-model-picker.visible {
+      display: inline-flex;
+    }
+
+    .model-select {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      max-width: 210px;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .model-select option {
+      background: var(--surface-solid);
+      color: var(--text);
+    }
+
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .segmented button {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .segmented button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 7px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(10px);
+    }
+
+    .icon-btn:hover { background: var(--hover); }
+    .icon-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+    /* Laptop Sidebar Panel */
+    #objects-panel {
+      position: fixed;
+      z-index: 30;
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.22s ease, opacity 0.2s ease;
+    }
+
+    body.mode-laptop #objects-panel {
+      top: 12px;
+      right: 12px;
+      bottom: 12px;
+      width: 280px;
+      border-radius: var(--radius);
+    }
+
+    body.mode-laptop #objects-panel.collapsed {
+      transform: translateX(calc(100% + 20px));
+      pointer-events: none;
+      opacity: 0;
+    }
+
+    /* Phone Bottom Sheet Panel */
+    body.mode-phone #objects-panel {
+      left: 0;
+      right: 0;
+      bottom: 0;
+      max-height: 72vh;
+      border-radius: 18px 18px 0 0;
+      border-bottom: none;
+      transform: translateY(105%);
+    }
+
+    body.mode-phone #objects-panel.open {
+      transform: translateY(0);
+    }
+
+    .sheet-handle {
+      display: none;
+      width: 40px;
+      height: 4px;
+      background: var(--border);
+      border-radius: 999px;
+      margin: 10px auto 4px;
+      flex-shrink: 0;
+    }
+
+    body.mode-phone .sheet-handle { display: block; }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px 8px;
+      border-bottom: 1px solid var(--border);
+      gap: 8px;
+    }
+
+    .panel-title {
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .panel-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .mini-btn {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .mini-btn:hover { background: var(--hover); }
+
+    #phone-model-row {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    body.mode-phone #phone-model-row.visible {
+      display: flex;
+    }
+
+    .phone-model-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    #mobile-model-select {
+      flex: 1;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.18);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+
+    body.theme-light #mobile-model-select {
+      background: rgba(15, 23, 42, 0.04);
+    }
+
+    .panel-search {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-search input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.18);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+
+    body.theme-light .panel-search input { background: rgba(15, 23, 42, 0.04); }
+
+    #tree-list {
+      overflow-y: auto;
+      padding: 6px 8px 12px;
+      flex: 1;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .tree-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      font-size: 13px;
+      user-select: none;
+    }
+
+    body.mode-phone .tree-row {
+      min-height: 44px;
+      padding: 8px 10px;
+      font-size: 14px;
+    }
+
+    .tree-row:hover { background: var(--hover); }
+
+    .tree-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    body.mode-phone .tree-row input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+    }
+
+    .tree-label {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .tree-label.hidden-node {
+      opacity: 0.48;
+      text-decoration: line-through;
+    }
+
+    .solo-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      padding: 4px 6px;
+      border-radius: 5px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .solo-btn:hover { background: var(--accent-soft); color: var(--accent); }
+
+    /* Phone secondary tools inside bottom sheet */
+    #phone-tools {
+      display: none;
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    body.mode-phone #phone-tools { display: flex; }
+    body.mode-phone #phone-tools .mini-btn { min-height: 40px; padding: 6px 12px; font-size: 12px; }
+
+    /* Bottom Toolbar (Desktop full bar vs Phone mini bar) */
+    #bottom-bar {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      background: var(--surface);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+      max-width: calc(100vw - 24px);
+    }
+
+    body.mode-laptop #bottom-bar {
+      left: calc((100vw - 292px) / 2);
+    }
+
+    body.mode-laptop.sidebar-hidden #bottom-bar {
+      left: 50%;
+    }
+
+    #bottom-bar button {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      padding: 7px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    body.mode-phone #bottom-bar button {
+      min-height: 44px;
+      padding: 8px 14px;
+      font-size: 13px;
+    }
+
+    #bottom-bar button:hover { background: var(--hover); }
+    #bottom-bar button.active { background: var(--accent-soft); color: var(--accent); }
+    #bottom-bar button.primary { background: var(--accent); color: #fff; }
+
+    body.mode-phone .desktop-only { display: none !important; }
+    body.mode-laptop .phone-only { display: none !important; }
+
+    /* Sidebar reopen toggle on desktop */
+    #desktop-sidebar-toggle {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 25;
+      display: none;
+    }
+
+    body.mode-laptop.sidebar-hidden #desktop-sidebar-toggle { display: inline-flex; }
+
+    /* Empty / Dropzone overlay */
+    #empty-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    #empty-overlay.visible { display: flex; }
+
+    .drop-card {
+      pointer-events: auto;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 16px;
+      padding: 28px 24px;
+      text-align: center;
+      max-width: 340px;
+      margin: 16px;
+      backdrop-filter: blur(10px);
+    }
+
+    .drop-card h2 { margin: 0 0 8px; font-size: 16px; }
+    .drop-card p { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+
+    #toast {
+      position: fixed;
+      top: 62px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    #toast.show { opacity: 1; }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="mode-laptop">
+  <div id="viewport"></div>
+
+  <div id="top-bar">
+    <div class="pill">
+      <span id="model-title">__MODEL_TITLE__</span>
+    </div>
+    <div class="pill desktop-only" id="desktop-model-picker">
+      <select id="desktop-model-select" class="model-select" aria-label="Select 3D Model"></select>
+    </div>
+    <div class="pill segmented" role="group" aria-label="View Mode">
+      <button id="mode-auto" class="active" data-mode="auto">Auto</button>
+      <button id="mode-laptop" data-mode="laptop">Laptop</button>
+      <button id="mode-phone" data-mode="phone">Phone</button>
+    </div>
+  </div>
+
+  <button id="desktop-sidebar-toggle" class="icon-btn">Objects</button>
+
+  <aside id="objects-panel" aria-label="Model Objects">
+    <div class="sheet-handle" id="sheet-handle"></div>
+    <div class="panel-header">
+      <span class="panel-title" id="object-count">Objects (0)</span>
+      <div class="panel-actions">
+        <button class="mini-btn" id="btn-show-all">Show All</button>
+        <button class="mini-btn" id="btn-hide-all">Hide All</button>
+        <button class="mini-btn" id="btn-close-panel">Close</button>
+      </div>
+    </div>
+    <div id="phone-model-row">
+      <label class="phone-model-label" for="mobile-model-select">Model</label>
+      <select id="mobile-model-select" aria-label="Select 3D Model"></select>
+    </div>
+    <div class="panel-search">
+      <input id="search-input" type="search" placeholder="Filter parts..." autocomplete="off" />
+    </div>
+    <div id="tree-list"></div>
+    <div id="phone-tools">
+      <button class="mini-btn" data-cam="top">Top</button>
+      <button class="mini-btn" data-cam="front">Front</button>
+      <button class="mini-btn" data-cam="right">Right</button>
+      <button class="mini-btn" id="phone-grid-btn">Grid</button>
+      <button class="mini-btn" id="phone-wire-btn">Wireframe</button>
+      <button class="mini-btn" id="phone-theme-btn">Theme</button>
+      <button class="mini-btn" id="phone-open-btn">Load GLB</button>
+    </div>
+  </aside>
+
+  <div id="bottom-bar">
+    <button id="btn-fit" title="Fit to view (F)">Fit</button>
+    <button data-cam="iso" title="Isometric view (0)">Iso</button>
+    <button class="desktop-only" data-cam="top" title="Top view (7)">Top</button>
+    <button class="desktop-only" data-cam="front" title="Front view (1)">Front</button>
+    <button class="desktop-only" data-cam="right" title="Right view (3)">Right</button>
+    <button class="desktop-only active" id="btn-grid">Grid</button>
+    <button class="desktop-only" id="btn-wire">Wire</button>
+    <button class="desktop-only" id="btn-theme">Theme</button>
+    <button class="desktop-only" id="btn-open">Load GLB</button>
+    <button class="phone-only primary" id="phone-objects-btn">Objects</button>
+  </div>
+
+  <div id="empty-overlay">
+    <div class="drop-card">
+      <h2>Load a 3D CAD Model</h2>
+      <p>Drop one or more .glb files anywhere on this page or select them from your device.</p>
+      <button class="icon-btn active" id="empty-open-btn">Choose .glb File</button>
+    </div>
+  </div>
+
+  <input id="file-input" type="file" accept=".glb,.gltf" multiple hidden />
+  <div id="toast"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const EMBEDDED_MODELS = __MODELS_JSON__;
+    const INITIAL_ACTIVE_MODEL = __ACTIVE_MODEL__;
+
+    // Renderer & Scene
+    const container = document.getElementById('viewport');
+    const scene = new THREE.Scene();
+    const darkBg = new THREE.Color(0x14161c);
+    const lightBg = new THREE.Color(0xeef1f5);
+    scene.background = darkBg;
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100000);
+    camera.position.set(120, 100, 120);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.screenSpacePanning = true;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
+
+    // CAD three-point + hemisphere lighting
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444b5e, 1.0);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    keyLight.position.set(180, 260, 200);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xb8d0ff, 0.55);
+    fillLight.position.set(-200, 80, -160);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.35);
+    rimLight.position.set(0, -180, -200);
+    scene.add(rimLight);
+
+    let gridHelper = new THREE.GridHelper(200, 20, 0x4b5563, 0x2a2f3d);
+    scene.add(gridHelper);
+
+    const loader = new GLTFLoader();
+    const modelStore = []; // [{ name, label, buffer }]
+    const hiddenByModel = new Map(); // modelName -> Set<nodeKey>
+    let currentModelName = null;
+    let currentModel = null;
+    let modelBounds = null;
+    let wireframeEnabled = false;
+    let preferredMode = 'auto';
+    let selectableNodes = [];
+
+    const desktopPickerWrap = document.getElementById('desktop-model-picker');
+    const desktopModelSelect = document.getElementById('desktop-model-select');
+    const phoneModelRow = document.getElementById('phone-model-row');
+    const mobileModelSelect = document.getElementById('mobile-model-select');
+
+    // Toast notification
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    }
+
+    function getHiddenSet(modelName = currentModelName || '__default__') {
+      if (!hiddenByModel.has(modelName)) {
+        hiddenByModel.set(modelName, new Set());
+      }
+      return hiddenByModel.get(modelName);
+    }
+
+    // View mode switching (Auto / Laptop / Phone)
+    function resolveEffectiveMode() {
+      if (preferredMode !== 'auto') return preferredMode;
+      const narrow = window.innerWidth <= 768;
+      const coarse = window.matchMedia('(pointer: coarse)').matches;
+      return narrow || coarse ? 'phone' : 'laptop';
+    }
+
+    function applyViewMode() {
+      const mode = resolveEffectiveMode();
+      document.body.classList.toggle('mode-phone', mode === 'phone');
+      document.body.classList.toggle('mode-laptop', mode === 'laptop');
+      if (mode === 'laptop') {
+        document.getElementById('objects-panel').classList.remove('open');
+      } else {
+        document.getElementById('objects-panel').classList.remove('collapsed');
+        document.body.classList.remove('sidebar-hidden');
+      }
+      document.querySelectorAll('.segmented button').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.mode === preferredMode);
+      });
+    }
+
+    document.querySelectorAll('.segmented button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        preferredMode = btn.dataset.mode;
+        applyViewMode();
+      });
+    });
+
+    // Panel open/close handlers
+    const panel = document.getElementById('objects-panel');
+    document.getElementById('btn-close-panel').addEventListener('click', () => {
+      if (document.body.classList.contains('mode-phone')) {
+        panel.classList.remove('open');
+      } else {
+        panel.classList.add('collapsed');
+        document.body.classList.add('sidebar-hidden');
+      }
+    });
+
+    document.getElementById('desktop-sidebar-toggle').addEventListener('click', () => {
+      panel.classList.remove('collapsed');
+      document.body.classList.remove('sidebar-hidden');
+    });
+
+    document.getElementById('phone-objects-btn').addEventListener('click', () => {
+      panel.classList.toggle('open');
+    });
+
+    document.getElementById('sheet-handle').addEventListener('click', () => {
+      panel.classList.remove('open');
+    });
+
+    // Decode Base64 GLB to ArrayBuffer
+    function base64ToArrayBuffer(b64) {
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes.buffer;
+    }
+
+    function renderModelSelectors() {
+      const showPicker = modelStore.length > 1;
+      desktopPickerWrap.classList.toggle('visible', showPicker);
+      phoneModelRow.classList.toggle('visible', showPicker);
+
+      for (const selectEl of [desktopModelSelect, mobileModelSelect]) {
+        selectEl.innerHTML = '';
+        modelStore.forEach((m) => {
+          const opt = document.createElement('option');
+          opt.value = m.name;
+          opt.textContent = m.label;
+          selectEl.appendChild(opt);
+        });
+        if (currentModelName) {
+          selectEl.value = currentModelName;
+        }
+      }
+    }
+
+    function selectModelByName(name) {
+      const entry = modelStore.find((m) => m.name === name);
+      if (!entry) return;
+      currentModelName = entry.name;
+      desktopModelSelect.value = entry.name;
+      mobileModelSelect.value = entry.name;
+      loadGlbBuffer(entry.buffer, entry.label);
+    }
+
+    desktopModelSelect.addEventListener('change', (e) => selectModelByName(e.target.value));
+    mobileModelSelect.addEventListener('change', (e) => selectModelByName(e.target.value));
+
+    function disposeObject3D(root) {
+      root.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => m.dispose());
+        }
+      });
+    }
+
+    // Parse & display GLB buffer
+    function loadGlbBuffer(arrayBuffer, titleOverride = null) {
+      if (titleOverride) {
+        document.getElementById('model-title').textContent = titleOverride;
+        document.title = `${titleOverride} - 3D CAD Viewer`;
+      }
+
+      loader.parse(
+        arrayBuffer.slice(0),
+        '',
+        (gltf) => {
+          if (currentModel) {
+            scene.remove(currentModel);
+            disposeObject3D(currentModel);
+          }
+          currentModel = gltf.scene;
+
+          currentModel.traverse((obj) => {
+            if (obj.isMesh && obj.material) {
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              mats.forEach((m) => {
+                m.side = THREE.DoubleSide;
+                m.wireframe = wireframeEnabled;
+              });
+            }
+          });
+
+          scene.add(currentModel);
+          document.getElementById('empty-overlay').classList.remove('visible');
+          updateBoundsAndGrid(currentModel);
+          setCameraPreset('iso');
+          buildObjectTree(currentModel);
+          showToast(`Loaded ${titleOverride || 'model'} (${selectableNodes.length} object${selectableNodes.length === 1 ? '' : 's'})`);
+        },
+        (error) => {
+          console.error('Failed to parse GLB:', error);
+          showToast('Failed to parse GLB file');
+        }
+      );
+    }
+
+    function updateBoundsAndGrid(root) {
+      modelBounds = new THREE.Box3().setFromObject(root);
+      if (modelBounds.isEmpty()) return;
+      const size = modelBounds.getSize(new THREE.Vector3());
+      const center = modelBounds.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 100;
+
+      const gridVisible = gridHelper.visible;
+      scene.remove(gridHelper);
+      const gridSize = Math.pow(10, Math.ceil(Math.log10(maxDim * 2)));
+      gridHelper = new THREE.GridHelper(gridSize, 20, 0x4b5563, 0x2a2f3d);
+      gridHelper.position.set(center.x, modelBounds.min.y, center.z);
+      gridHelper.visible = gridVisible;
+      scene.add(gridHelper);
+
+      camera.near = Math.max(maxDim / 5000, 0.001);
+      camera.far = Math.max(maxDim * 100, 10000);
+      camera.updateProjectionMatrix();
+    }
+
+    function setCameraPreset(preset) {
+      if (!modelBounds || modelBounds.isEmpty()) return;
+      const center = modelBounds.getCenter(new THREE.Vector3());
+      const size = modelBounds.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 100;
+      const dist = maxDim * 1.7;
+
+      const offsets = {
+        iso: new THREE.Vector3(dist, dist * 0.85, dist),
+        top: new THREE.Vector3(0.001, dist * 1.3, 0.001),
+        front: new THREE.Vector3(0, 0, dist * 1.3),
+        right: new THREE.Vector3(dist * 1.3, 0, 0),
+      };
+
+      const offset = offsets[preset] || offsets.iso;
+      controls.target.copy(center);
+      camera.position.copy(center).add(offset);
+      controls.update();
+    }
+
+    // Build indented object hierarchy UI with per-model visibility persistence
+    function buildObjectTree(root) {
+      const list = document.getElementById('tree-list');
+      list.innerHTML = '';
+      selectableNodes = [];
+      const hiddenSet = getHiddenSet();
+
+      let unnamedIndex = 1;
+      function visit(node, depth, pathPrefix) {
+        const hasGeometry = node.isMesh || (node.children && node.children.some((c) => c.isMesh || c.isGroup));
+        const isRoot = node === root;
+
+        let nextPrefix = pathPrefix;
+        if (!isRoot && hasGeometry) {
+          const displayName = node.name && node.name !== 'Scene' ? node.name : `Part_${unnamedIndex++}`;
+          const key = pathPrefix ? `${pathPrefix}/${displayName}` : displayName;
+          nextPrefix = key;
+          if (hiddenSet.has(key)) {
+            node.visible = false;
+          }
+          selectableNodes.push({ node, key, name: displayName, depth: Math.max(0, depth - 1) });
+        }
+
+        if (node.children) {
+          node.children.forEach((child) => visit(child, depth + 1, nextPrefix));
+        }
+      }
+
+      visit(root, 0, '');
+      renderTreeRows(document.getElementById('search-input').value.trim().toLowerCase());
+      updateCountLabel();
+    }
+
+    function renderTreeRows(filterText = '') {
+      const list = document.getElementById('tree-list');
+      list.innerHTML = '';
+      const hiddenSet = getHiddenSet();
+
+      selectableNodes.forEach((entry) => {
+        if (filterText && !entry.name.toLowerCase().includes(filterText)) return;
+
+        const row = document.createElement('div');
+        row.className = 'tree-row';
+        row.style.paddingLeft = `${8 + entry.depth * 14}px`;
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = entry.node.visible;
+        cb.id = `node-${entry.node.uuid}`;
+
+        const lbl = document.createElement('label');
+        lbl.className = `tree-label${entry.node.visible ? '' : ' hidden-node'}`;
+        lbl.htmlFor = cb.id;
+        lbl.textContent = entry.name;
+        lbl.title = entry.name;
+
+        cb.addEventListener('change', () => {
+          entry.node.visible = cb.checked;
+          if (cb.checked) hiddenSet.delete(entry.key);
+          else hiddenSet.add(entry.key);
+          lbl.classList.toggle('hidden-node', !cb.checked);
+          updateCountLabel();
+        });
+
+        const soloBtn = document.createElement('button');
+        soloBtn.className = 'solo-btn';
+        soloBtn.textContent = 'Solo';
+        soloBtn.title = `Isolate ${entry.name}`;
+        soloBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          isolateNode(entry);
+        });
+
+        row.append(cb, lbl, soloBtn);
+        list.appendChild(row);
+      });
+    }
+
+    function isolateNode(targetEntry) {
+      const hiddenSet = getHiddenSet();
+      selectableNodes.forEach((e) => {
+        e.node.visible = false;
+        hiddenSet.add(e.key);
+      });
+      let curr = targetEntry.node;
+      while (curr) {
+        curr.visible = true;
+        curr = curr.parent;
+      }
+      targetEntry.node.traverse((child) => { child.visible = true; });
+      selectableNodes.forEach((e) => {
+        if (e.node.visible) hiddenSet.delete(e.key);
+      });
+      renderTreeRows(document.getElementById('search-input').value.trim().toLowerCase());
+      updateCountLabel();
+    }
+
+    function updateCountLabel() {
+      const visibleCount = selectableNodes.filter((e) => e.node.visible).length;
+      const total = selectableNodes.length;
+      document.getElementById('object-count').textContent = `Objects (${visibleCount}/${total})`;
+      document.getElementById('phone-objects-btn').textContent = `Objects (${visibleCount}/${total})`;
+    }
+
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      renderTreeRows(e.target.value.trim().toLowerCase());
+    });
+
+    document.getElementById('btn-show-all').addEventListener('click', () => {
+      const hiddenSet = getHiddenSet();
+      hiddenSet.clear();
+      selectableNodes.forEach((e) => { e.node.visible = true; });
+      renderTreeRows(document.getElementById('search-input').value.trim().toLowerCase());
+      updateCountLabel();
+    });
+
+    document.getElementById('btn-hide-all').addEventListener('click', () => {
+      const hiddenSet = getHiddenSet();
+      selectableNodes.forEach((e) => {
+        e.node.visible = false;
+        hiddenSet.add(e.key);
+      });
+      renderTreeRows(document.getElementById('search-input').value.trim().toLowerCase());
+      updateCountLabel();
+    });
+
+    // Camera & viewport toolbar handlers
+    document.getElementById('btn-fit').addEventListener('click', () => setCameraPreset('iso'));
+    document.querySelectorAll('[data-cam]').forEach((btn) => {
+      btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
+    });
+
+    function toggleGrid() {
+      gridHelper.visible = !gridHelper.visible;
+      document.getElementById('btn-grid').classList.toggle('active', gridHelper.visible);
+    }
+
+    function toggleWireframe() {
+      wireframeEnabled = !wireframeEnabled;
+      document.getElementById('btn-wire').classList.toggle('active', wireframeEnabled);
+      if (currentModel) {
+        currentModel.traverse((obj) => {
+          if (obj.isMesh && obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m) => { m.wireframe = wireframeEnabled; });
+          }
+        });
+      }
+    }
+
+    function toggleTheme() {
+      const isLight = document.body.classList.toggle('theme-light');
+      scene.background = isLight ? lightBg : darkBg;
+    }
+
+    document.getElementById('btn-grid').addEventListener('click', toggleGrid);
+    document.getElementById('phone-grid-btn').addEventListener('click', toggleGrid);
+    document.getElementById('btn-wire').addEventListener('click', toggleWireframe);
+    document.getElementById('phone-wire-btn').addEventListener('click', toggleWireframe);
+    document.getElementById('btn-theme').addEventListener('click', toggleTheme);
+    document.getElementById('phone-theme-btn').addEventListener('click', toggleTheme);
+
+    // Local file picker & drag-and-drop support (adds to model switcher)
+    const fileInput = document.getElementById('file-input');
+    const openPicker = () => fileInput.click();
+    document.getElementById('btn-open').addEventListener('click', openPicker);
+    document.getElementById('phone-open-btn').addEventListener('click', openPicker);
+    document.getElementById('empty-open-btn').addEventListener('click', openPicker);
+
+    async function addUploadedFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      let lastAddedName = null;
+      for (const file of fileList) {
+        const buf = await file.arrayBuffer();
+        const label = file.name.replace(/\.(glb|gltf)$/i, '');
+        const existingIdx = modelStore.findIndex((m) => m.name === file.name);
+        if (existingIdx >= 0) {
+          modelStore[existingIdx].buffer = buf;
+        } else {
+          modelStore.push({ name: file.name, label, buffer: buf });
+        }
+        lastAddedName = file.name;
+      }
+      renderModelSelectors();
+      if (lastAddedName) selectModelByName(lastAddedName);
+    }
+
+    fileInput.addEventListener('change', async (e) => {
+      await addUploadedFiles(e.target.files);
+      fileInput.value = '';
+    });
+
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      await addUploadedFiles(e.dataTransfer?.files);
+    });
+
+    // Keyboard shortcuts (Laptop mode)
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'f' || key === '0') setCameraPreset('iso');
+      else if (key === '1') setCameraPreset('front');
+      else if (key === '3') setCameraPreset('right');
+      else if (key === '7') setCameraPreset('top');
+    });
+
+    // Resize handling
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      applyViewMode();
+    });
+
+    // Render loop
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // Boot
+    applyViewMode();
+    if (Array.isArray(EMBEDDED_MODELS) && EMBEDDED_MODELS.length > 0) {
+      EMBEDDED_MODELS.forEach((m) => {
+        modelStore.push({
+          name: m.name,
+          label: m.label || m.name.replace(/\.glb$/i, ''),
+          buffer: base64ToArrayBuffer(m.b64),
+        });
+      });
+      renderModelSelectors();
+      const startName = modelStore.some((m) => m.name === INITIAL_ACTIVE_MODEL)
+        ? INITIAL_ACTIVE_MODEL
+        : modelStore[0].name;
+      selectModelByName(startName);
+    } else {
+      document.getElementById('empty-overlay').classList.add('visible');
+    }
+    animate();
+  </script>
+</body>
+</html>
